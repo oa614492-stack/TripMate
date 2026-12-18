@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function validProfile(data, uid) {
+      return data.keys().hasOnly(['uid', 'name', 'email', 'photoUrl', 'createdAt', 'photoData', 'phone', 'country', 'sharePhone', 'shareCountry'])
+        && data.keys().hasAll(['uid', 'name', 'email', 'photoUrl', 'createdAt'])
+        && data.uid == uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.email is string && data.email == request.auth.token.email
+        && (data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 2048))
+        && (data.get('photoData', null) == null || (data.photoData is string && data.photoData.size() <= 180000))
+        && data.get('phone', '') is string && data.get('phone', '').size() <= 25
+        && data.get('country', '') is string && data.get('country', '').size() <= 80
+        && data.get('sharePhone', false) is bool && data.get('shareCountry', false) is bool
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid);
+      allow create: if isOwner(uid) && validProfile(request.resource.data, uid)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isOwner(uid) && validProfile(request.resource.data, uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photoUrl', 'photoData', 'phone', 'country', 'sharePhone', 'shareCountry']);
+      allow delete, list: if false;
+
+      match /devices/{token} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['token', 'updatedAt'])
+          && request.resource.data.token == token
+          && token.size() <= 512
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      // Student 2 stores private favorites under each user's own document.
+      match /favorites/{placeId} {
+        allow read, write: if isOwner(uid);
+      }
+    }
+
+    // Students 3 and 4 add trip and membership rules as their schemas are integrated.
+    // All other paths remain denied by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
