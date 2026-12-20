@@ -57,3 +57,31 @@ flutter run --dart-define=USE_FIREBASE_EMULATORS=true
 ```
 
 Local mode uses a separate demo project ID and never sends a real FCM notification. Do not use local mode for the final cloud demonstration. Enable cloud storage and callable functions only if your team provisions both services and deploys their respective rules/functions on an approved Blaze project. Re-run FlutterFire configuration after provisioning the bucket. `flutter run --dart-define=ENABLE_CLOUD_STORAGE=true --dart-define=ENABLE_CLOUD_FUNCTIONS=true` enables these live features. Real FCM delivery can be checked using a physical device with Google Play services and the Firebase console; the welcome trigger needs a deployed function. On Spark, core Auth and Firestore are available; avatar upload and server-side functions are tested locally instead.
+
+
+## Student 2 — Weather & Places
+
+Student 2 adds live destination discovery and weather:
+
+- **Explore:** search a city and filter nearby attractions, museums, parks, restaurants and viewpoints.
+- **Weather:** current conditions and a five-day forecast, with a simple trip-planning tip.
+- **Destination details:** category, coordinates and a shortcut to the weather view.
+- **Favorites:** save and remove places in `users/{uid}/favorites/{placeId}`. The existing Firestore rules scope access to the signed-in owner.
+
+### External data sources
+
+- Weather and city geocoding: [Open-Meteo](https://open-meteo.com/).
+- City lookup and place data: [OpenStreetMap Nominatim](https://nominatim.org/) and [Overpass API](https://overpass-api.de/).
+
+The APIs are used without a private key. Place coverage depends on OpenStreetMap community data and public Overpass availability. The app shows loading, empty and retry states; a timeout or offline connection is surfaced with a retry action.
+
+### Run after pulling the feature branch
+
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+The signed-in user must have access to the team's Firebase project for cloud favorites to work. Do not commit API secrets, service-account files or generated build folders.

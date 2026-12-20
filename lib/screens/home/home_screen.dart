@@ -10,6 +10,8 @@ import '../../models/app_user.dart';
 import '../../services/user_service.dart';
 import '../profile/profile_screen.dart';
 import '../settings/settings_screen.dart';
+import '../places/explore_screen.dart';
+import '../places/favorites_screen.dart';
 import '../../widgets/strings.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -72,9 +74,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        child: index == 1
-            ? const ProfileScreen()
-            : ListView(
+        child: switch (index) {
+          1 => const ExploreScreen(),
+          2 => const FavoritesScreen(),
+          3 => const ProfileScreen(),
+          _ => ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
                   StreamBuilder<AppUser?>(
@@ -123,7 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const SizedBox(height: 16),
                         OutlinedButton(
-                          onPressed: () => setState(() => index = 1),
+                          onPressed: () => setState(() => index = 3),
                           child: Text(context.tr('View my profile')),
                         ),
                       ],
@@ -131,6 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
+        },
       ),
       // Team members add their own feature destinations here as they integrate their screens.
       bottomNavigationBar: NavigationBar(
@@ -141,6 +146,16 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.home_outlined),
             selectedIcon: const Icon(Icons.home),
             label: context.tr('Home'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.explore_outlined),
+            selectedIcon: const Icon(Icons.explore),
+            label: context.tr('Explore'),
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.favorite_border),
+            selectedIcon: const Icon(Icons.favorite),
+            label: context.tr('Favorites'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline),
