@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "76342716740",
+    "project_id": "studied-anchor-482215-t1",
+    "storage_bucket": "studied-anchor-482215-t1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:76342716740:android:b0433b556e3defd504cf11",
+        "android_client_info": {
+          "package_name": "com.tripmate.tripmate"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC5P71rmKi80-J6NBlbh81ZLV5TuZaoeyw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
