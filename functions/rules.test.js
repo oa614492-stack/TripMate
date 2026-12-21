@@ -2,7 +2,7 @@ const { test, before, after, beforeEach } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require('@firebase/rules-unit-testing');
-const { doc, setDoc, getDoc, updateDoc, serverTimestamp } = require('firebase/firestore');
+const { doc, setDoc, getDoc, updateDoc, serverTimestamp, writeBatch, deleteDoc, Timestamp, collection, getDocs } = require('firebase/firestore');
 
 let env;
 const projectId = 'demo-tripmate';
@@ -66,4 +66,90 @@ test('extended profile supports existing documents and private settings', async 
   await assertFails(updateDoc(ref, {sharePhone: 'yes'}));
   await assertFails(updateDoc(ref, {country: 'x'.repeat(81)}));
   await assertFails(updateDoc(ref, {photoData: 'x'.repeat(180001)}));
+});
+
+
+test('favorites can only be accessed by their owner', async () => {
+  const own = doc(db('alice'), 'users/alice/favorites/node_123');
+  const favorite = {name: 'Museum', latitude: 31.2, longitude: 29.9, category: 'museum'};
+  await assertSucceeds(setDoc(own, favorite));
+  await assertSucceeds(getDoc(own));
+  await assertFails(getDoc(doc(db('bob'), 'users/alice/favorites/node_123')));
+  await assertFails(setDoc(doc(db('bob'), 'users/alice/favorites/node_123'), favorite));
+  await assertFails(setDoc(doc(db('alice'), 'users/alice/trips/test'), {title: 'test'}));
+});
+
+test('shared trip catalog: signed-in readers, owner-only writes, private expenses', async () => {
+  const alice = db('alice');
+  const bob = db('bob');
+  const own = doc(alice, 'users/alice/trips/new');
+  const shared = doc(alice, 'trips/new');
+  const trip = {name:'Cairo Adventure', destination:'Giza', country:'Egypt',
+    type:'Safari', budget:1500, notes:'Pyramids',
+    startDate:Timestamp.fromDate(new Date('2027-01-01')),
+    endDate:Timestamp.fromDate(new Date('2027-01-03')), createdAt:serverTimestamp()};
+  const batch = writeBatch(alice);
+  batch.set(own, trip);
+  batch.set(shared, {...trip, ownerId:'alice'});
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(getDoc(doc(bob,'trips/new')));
+  await assertSucceeds(getDocs(collection(bob,'trips')));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'trips/new')));
+  await assertFails(updateDoc(doc(bob,'trips/new'), {budget:1}));
+  await assertFails(deleteDoc(doc(bob,'trips/new')));
+  await assertFails(getDoc(doc(bob,'users/alice/trips/new')));
+  await assertFails(getDoc(doc(bob,'users/alice/trips/new/expenses/private')));
+  await assertFails(updateDoc(shared, {budget:1}));
+  const edit = writeBatch(alice);
+  edit.update(own, {budget:2000});
+  edit.update(shared, {budget:2000});
+  await assertSucceeds(edit.commit());
+  const deletion = writeBatch(alice);
+  deletion.delete(own);
+  deletion.delete(shared);
+  await assertSucceeds(deletion.commit());
+});
+
+
+test('seat bookings: atomic reservation, no duplicate or overbooking, owner cannot fake count, cancellation restores seats', async () => {
+  const alice = db('alice');
+  const bob = db('bob');
+  const carol = db('carol');
+  const own = doc(alice, 'users/alice/trips/seats');
+  const listing = doc(alice, 'trips/seats');
+  const trip = {name:'Beach', destination:'Alexandria', country:'Egypt', type:'Beach',
+    budget:500, capacity:3, notes:null, startDate:Timestamp.fromDate(new Date('2099-01-01')),
+    endDate:Timestamp.fromDate(new Date('2099-01-02')), createdAt:serverTimestamp()};
+  const create = writeBatch(alice);
+  create.set(own, trip);
+  create.set(listing, {...trip, ownerId:'alice', bookedCount:0});
+  await assertSucceeds(create.commit());
+
+  function book(userDb, uid, people, newCount) {
+    const batch = writeBatch(userDb);
+    batch.set(doc(userDb, 'tripBookings/seats_'+uid), {
+      tripId:'seats', uid, ownerId:'alice', people, pricePerPerson:500, createdAt:serverTimestamp()
+    });
+    batch.update(doc(userDb,'trips/seats'), {bookedCount:newCount});
+    return batch.commit();
+  }
+  await assertSucceeds(book(bob,'bob',2,2));
+  await assertFails(book(bob,'bob',1,3));
+  await assertFails(book(carol,'carol',2,4));
+  await assertFails(updateDoc(doc(carol,'trips/seats'), {bookedCount:3}));
+  await assertFails(updateDoc(listing, {bookedCount:0}));
+  await assertFails(deleteDoc(listing));
+  await assertSucceeds(book(carol,'carol',1,3));
+  await assertFails(getDoc(doc(carol,'tripBookings/seats_bob')));
+  await assertSucceeds(getDoc(doc(alice,'tripBookings/seats_bob')));
+  await assertFails(deleteDoc(doc(bob,'tripBookings/seats_bob')));
+  const cancel = writeBatch(bob);
+  cancel.delete(doc(bob,'tripBookings/seats_bob'));
+  cancel.update(doc(bob,'trips/seats'),{bookedCount:1});
+  await assertSucceeds(cancel.commit());
+  await assertSucceeds(book(bob,'bob',2,3));
+  const lower = writeBatch(alice);
+  lower.update(own,{capacity:2});
+  lower.update(listing,{capacity:2});
+  await assertFails(lower.commit());
 });

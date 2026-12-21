@@ -17,7 +17,41 @@ service cloud.firestore {
         && data.get('sharePhone', false) is bool && data.get('shareCountry', false) is bool
         && data.createdAt is timestamp;
     }
-
+    function validTrip(data) {
+      return data.keys().hasOnly(['name', 'destination', 'country', 'type', 'startDate', 'endDate', 'budget', 'notes', 'createdAt', 'capacity'])
+        && data.keys().hasAll(['name', 'destination', 'startDate', 'endDate', 'budget', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 120
+        && data.startDate is timestamp && data.endDate is timestamp
+        && data.endDate >= data.startDate
+        && data.budget is number && data.budget >= 0 && data.budget <= 1000000000
+        && data.createdAt is timestamp
+        && data.get('capacity', 0) is int && data.get('capacity', 0) >= 0 && data.get('capacity', 0) <= 10000
+        && data.get('country', '') is string && data.get('country', '').size() <= 80
+        && data.get('type', 'Other') in ['Safari','Beach','Adventure','Cultural','City tour','Nature','Camping','Cruise','Relaxation','Other']
+        && (data.get('notes', null) == null || (data.notes is string && data.notes.size() <= 1000));
+    }
+    function validItineraryItem(data) {
+      return data.keys().hasOnly(['title', 'date', 'timeMinutes', 'notes', 'placeId', 'placeName', 'latitude', 'longitude'])
+        && data.keys().hasAll(['title', 'date'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.date is timestamp
+        && (data.get('timeMinutes', null) == null || (data.timeMinutes is int && data.timeMinutes >= 0 && data.timeMinutes < 1440))
+        && (data.get('notes', null) == null || (data.notes is string && data.notes.size() <= 500))
+        && (data.get('placeId', null) == null || (data.placeId is string && data.placeId.size() <= 100))
+        && (data.get('placeName', null) == null || (data.placeName is string && data.placeName.size() <= 200))
+        && (data.get('latitude', null) == null || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90))
+        && (data.get('longitude', null) == null || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180));
+    }
+    function validExpense(data) {
+      return data.keys().hasOnly(['title', 'amount', 'category', 'date', 'notes'])
+        && data.keys().hasAll(['title', 'amount', 'category', 'date'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && data.category in ['transport', 'stay', 'food', 'activities', 'shopping', 'other']
+        && data.date is timestamp
+        && (data.get('notes', null) == null || (data.notes is string && data.notes.size() <= 300));
+    }
     match /users/{uid} {
       allow get: if isOwner(uid);
       allow create: if isOwner(uid) && validProfile(request.resource.data, uid)
@@ -40,9 +74,95 @@ service cloud.firestore {
       match /favorites/{placeId} {
         allow read, write: if isOwner(uid);
       }
+
+      // Student 3: private trips with itinerary and expenses.
+      match /trips/{tripId} {
+        allow read: if isOwner(uid);
+        allow delete: if isOwner(uid) && (!exists(/databases/$(database)/documents/trips/$(tripId))
+          || get(/databases/$(database)/documents/trips/$(tripId)).data.get('bookedCount', 0) == 0);
+        allow create: if isOwner(uid) && validTrip(request.resource.data)
+          && request.resource.data.createdAt == request.time;
+        allow update: if isOwner(uid) && validTrip(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+
+        match /itinerary/{itemId} {
+          allow read, delete: if isOwner(uid);
+          allow create, update: if isOwner(uid) && validItineraryItem(request.resource.data);
+        }
+
+        match /expenses/{expenseId} {
+          allow read, delete: if isOwner(uid);
+          allow create, update: if isOwner(uid) && validExpense(request.resource.data);
+        }
+      }
     }
 
-    // Students 3 and 4 add trip and membership rules as their schemas are integrated.
+    // Shared listings and atomic seat reservations.
+    function bookingPath(tripId) {
+      return /databases/$(database)/documents/tripBookings/$(tripId + '_' + request.auth.uid);
+    }
+    function listingPath(tripId) {
+      return /databases/$(database)/documents/trips/$(tripId);
+    }
+    match /trips/{tripId} {
+      allow read: if request.auth != null;
+      function validListing() {
+        return request.auth != null
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.keys().hasAll(['country','type','ownerId'])
+          && request.resource.data.country.size() >= 1
+          && request.resource.data.get('bookedCount', 0) is int
+          && request.resource.data.get('bookedCount', 0) >= 0
+          && request.resource.data.get('bookedCount', 0) <= request.resource.data.get('capacity', 0)
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/trips/$(tripId))
+          && request.resource.data.diff(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/trips/$(tripId)).data).affectedKeys().hasOnly(['ownerId','bookedCount']);
+      }
+      function bookingCountUpdate() {
+        let oldCount = resource.data.get('bookedCount', 0);
+        let newCount = request.resource.data.get('bookedCount', 0);
+        let path = bookingPath(tripId);
+        return request.auth != null
+          && request.auth.uid != resource.data.ownerId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookedCount'])
+          && newCount is int && newCount >= 0 && newCount <= resource.data.get('capacity', 0)
+          && ((!exists(path) && existsAfter(path)
+                && newCount == oldCount + getAfter(path).data.people)
+              || (exists(path) && !existsAfter(path)
+                && newCount == oldCount - get(path).data.people));
+      }
+      allow create: if validListing() && request.resource.data.get('bookedCount', 0) == 0;
+      allow update: if (request.auth != null && resource.data.ownerId == request.auth.uid
+                          && validListing()
+                          && request.resource.data.get('bookedCount', 0) == resource.data.get('bookedCount', 0))
+                     || (request.auth != null && bookingCountUpdate());
+      allow delete: if request.auth != null && resource.data.ownerId == request.auth.uid
+        && resource.data.get('bookedCount', 0) == 0;
+    }
+
+    match /tripBookings/{bookingId} {
+      function validBooking(data) {
+        let trip = get(listingPath(data.tripId)).data;
+        return data.keys().hasOnly(['tripId','uid','ownerId','people','pricePerPerson','createdAt'])
+          && data.keys().hasAll(['tripId','uid','ownerId','people','pricePerPerson','createdAt'])
+          && data.tripId is string && data.uid == request.auth.uid
+          && bookingId == data.tripId + '_' + request.auth.uid
+          && data.ownerId == trip.ownerId && data.uid != trip.ownerId
+          && data.people is int && data.people >= 1 && data.people <= 10000
+          && data.pricePerPerson == trip.budget && data.createdAt == request.time
+          && trip.endDate + duration.value(1, 'd') > request.time
+          && getAfter(listingPath(data.tripId)).data.bookedCount
+             == trip.get('bookedCount', 0) + data.people
+          && getAfter(listingPath(data.tripId)).data.bookedCount <= trip.get('capacity', 0);
+      }
+      allow read: if request.auth != null
+        && (resource.data.uid == request.auth.uid || resource.data.ownerId == request.auth.uid);
+      allow create: if request.auth != null && validBooking(request.resource.data);
+      allow update: if false;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid
+        && getAfter(listingPath(resource.data.tripId)).data.bookedCount
+            == get(listingPath(resource.data.tripId)).data.bookedCount - resource.data.people;
+    }
+
     // All other paths remain denied by default.
     match /{document=**} {
       allow read, write: if false;
