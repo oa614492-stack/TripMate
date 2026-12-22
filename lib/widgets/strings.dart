@@ -7,6 +7,8 @@ extension TripMateStrings on BuildContext {
 
 const _ar = {
   'Home': 'الرئيسية',
+  'Explore': 'استكشف',
+  'Favorites': 'المفضلة',
   'Profile': 'الملف الشخصي',
   'Settings': 'الإعدادات',
   'Personal information': 'البيانات الشخصية',
