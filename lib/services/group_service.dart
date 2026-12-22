@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'push_api.dart';
 
 class GroupService {
   final _db = FirebaseFirestore.instance;
@@ -33,22 +37,12 @@ class GroupService {
     final clean = text.trim();
     if (clean.isEmpty) return;
     final name = await publishProfile(tripId, uid);
-    await _trip(tripId).collection('messages').add({
+    final message = await _trip(tripId).collection('messages').add({
       'uid': uid,
       'name': name,
       'text': clean.length > 1000 ? clean.substring(0, 1000) : clean,
       'createdAt': FieldValue.serverTimestamp(),
     });
-  }
-
-  Future<String> callRoom(String tripId) {
-    final ref = _trip(tripId).collection('private').doc('call');
-    return _db.runTransaction((tx) async {
-      final doc = await tx.get(ref);
-      if (doc.exists) return doc.data()!['room'] as String;
-      final room = 'TripMate-${_db.collection('trips').doc().id}';
-      tx.set(ref, {'room': room});
-      return room;
-    });
+    unawaited(PushApi.event(tripId, message.id, 'message'));
   }
 }

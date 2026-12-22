@@ -17,6 +17,7 @@ import 'providers/weather_provider.dart';
 import 'providers/places_provider.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/home_screen.dart';
+import 'screens/groups/incoming_call_watcher.dart';
 import 'services/app_config.dart';
 import 'theme/app_theme.dart';
 
@@ -105,6 +106,12 @@ class AuthGate extends StatelessWidget {
     if (!auth.ready || (auth.busy && auth.user != null)) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    return auth.user == null ? const LoginScreen() : const HomeScreen();
+    return auth.user == null
+        ? const LoginScreen()
+        : IncomingCallWatcher(
+            key: ValueKey(auth.uid),
+            uid: auth.uid!,
+            child: const HomeScreen(),
+          );
   }
 }

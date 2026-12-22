@@ -59,3 +59,17 @@ android/key.properties
 
 # Firebase local secrets
 .secret.local
+
+# Private credentials and build files
+.env
+.env.*
+*serviceAccount*.json
+*service-account*.json
+*service_account*.json
+studied-anchor-482215-t1-*.json
+*.pem
+*.p12
+*.jks
+*.keystore
+*.apk
+*.aab

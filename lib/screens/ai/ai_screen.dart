@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:firebase_ai/firebase_ai.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -74,40 +73,30 @@ class _AiScreenState extends State<AiScreen> {
           .timeout(const Duration(seconds: 65));
       messages.add({'role': 'model', 'text': answer});
       await save();
-    } on FirebaseAIException catch (e) {
+    } on AiRequestException catch (e) {
       if (mounted) {
-        final reason = e.message.toLowerCase();
-        if (reason.contains('quota') ||
-            reason.contains('429') ||
-            reason.contains('resource_exhausted')) {
-          error = tr2(
+        error = switch (e.status) {
+          401 => tr2(
             context,
-            'Free quota reached or service busy. Try again later.',
-            'تم الوصول للحد المجاني أو الخدمة مشغولة. حاول لاحقًا.',
-          );
-        } else if (reason.contains('app check') ||
-            reason.contains('appcheck') ||
-            reason.contains('403') ||
-            reason.contains('permission') ||
-            reason.contains('unauthenticated')) {
-          error = tr2(
+            'Please sign in again.',
+            'يرجى تسجيل الدخول مرة أخرى.',
+          ),
+          429 => tr2(
             context,
-            'AI access denied. Check Firebase AI Logic and App Check registration.',
-            'تعذر الوصول للمساعد. تحقق من تفعيل Firebase AI Logic وتسجيل App Check.',
-          );
-        } else if (reason.contains('not found') || reason.contains('404')) {
-          error = tr2(
+            'Wait at least 15 seconds or try later if the free quota is reached.',
+            'انتظر 15 ثانية على الأقل أو حاول لاحقًا إذا انتهى الحد المجاني.',
+          ),
+          502 => tr2(
             context,
-            'AI model or service not available. Check Gemini Developer API setup.',
-            'نموذج الذكاء الاصطناعي غير متاح. تحقق من إعداد Gemini Developer API.',
-          );
-        } else {
-          error = tr2(
+            'Gemini API or model unavailable. Check server setup.',
+            'خدمة Gemini أو النموذج غير متاح. تحقق من إعداد السيرفر.',
+          ),
+          _ => tr2(
             context,
-            'Gemini could not answer. Check Firebase AI setup and connection.',
-            'تعذر الحصول على رد من Gemini. تحقق من الإعدادات والاتصال.',
-          );
-        }
+            'AI service unavailable. Please retry.',
+            'خدمة الذكاء الاصطناعي غير متاحة. حاول مرة أخرى.',
+          ),
+        };
       }
     } on TimeoutException {
       if (mounted) {
