@@ -1,6 +1,6 @@
 # TripMate
 
-A Flutter travel planning app using Firebase. This branch contains Student 1's shared foundation.
+A Flutter travel planning app using Firebase. This version contains Student 1 and Student 2 only.
 
 ## Run on Android
 
@@ -27,7 +27,7 @@ firebase.cmd deploy --project studied-anchor-482215-t1 --only firestore:rules,fi
 - `widgets/` and `theme/`: shared UI.
 - `functions/`: authenticated profile check and automatic welcome notification.
 
-Firestore account profiles: `users/{uid}` (uid, name, email, photoUrl, createdAt; optional phone, country, photoData, sharePhone, shareCountry). Favorites: `users/{uid}/favorites/{placeId}`. Devices: `users/{uid}/devices/{token}`, accessible only by that user. Students 3 and 4 should define the trips collection, trip ID and membership rules together before integration; those paths are denied until explicitly implemented. Do not put private email addresses or device tokens in group documents. Profiles are owner-only. Group features must implement scoped sharing before accessing any personal data. Privacy preferences are reserved for future integration. On Spark, small avatar thumbnails are stored as base64 in the private profile; when Storage is available, the existing Storage upload is used. Settings stores appearance and language locally; notifications are per device.
+Firestore account profiles: `users/{uid}` (uid, name, email, photoUrl, createdAt; optional phone, country, photoData, sharePhone, shareCountry). Favorites: `users/{uid}/favorites/{placeId}`. Devices: `users/{uid}/devices/{token}`, accessible only by that user. Do not put private email addresses or device tokens in group documents. Profiles are owner-only. Group features must implement scoped sharing before accessing any personal data. Privacy preferences are reserved for future integration. On Spark, small avatar thumbnails are stored as base64 in the private profile; when Storage is available, the existing Storage upload is used. Settings stores appearance and language locally; notifications are per device.
 
 Student 1 merges to develop first; other students merge develop into their feature branches before extending the app. Do not share service-account credentials.
 
@@ -84,4 +84,6 @@ flutter test
 flutter run
 ```
 
-The signed-in user must have access to the team's Firebase project for cloud favorites to work. Do not commit API secrets, service-account files or generated build folders.
+Cloud favorites require a signed-in account in the existing Firebase project; no Google Cloud IAM permission is needed for ordinary app users. Do not commit API secrets, service-account files or generated build folders.
+
+Trip creation, trip sharing, budgets and itineraries are reserved for Students 3 and 4 and are not included. The Firestore rules and index definitions are unchanged from the original Student 1/2 version. If already deployed, no Firestore deployment is needed.

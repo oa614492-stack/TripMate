@@ -3,12 +3,13 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
 import 'providers/theme_provider.dart';
+import 'providers/trip_provider.dart';
 import 'providers/weather_provider.dart';
 import 'providers/places_provider.dart';
 import 'screens/auth/login_screen.dart';
@@ -43,6 +44,15 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (_) => ThemeProvider(prefs)),
         ChangeNotifierProvider(create: (_) => WeatherProvider()),
         ChangeNotifierProvider(create: (_) => PlacesProvider()),
+        ChangeNotifierProxyProvider<AuthProvider, TripProvider>(
+          create: (_) => TripProvider(),
+          update: (_, auth, trips) {
+            final provider = trips ?? TripProvider();
+            final uid = auth.uid;
+            Future.microtask(() => provider.listen(uid));
+            return provider;
+          },
+        ),
       ],
       child: const TripMateApp(),
     ),
@@ -58,6 +68,9 @@ class TripMateApp extends StatelessWidget {
     theme: AppTheme.light,
     darkTheme: AppTheme.dark,
     themeMode: context.watch<ThemeProvider>().mode,
+    locale: Locale(context.watch<ThemeProvider>().arabic ? 'ar' : 'en'),
+    supportedLocales: const [Locale('en'), Locale('ar')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
     builder: (context, child) => Directionality(
       textDirection: context.watch<ThemeProvider>().arabic
           ? TextDirection.rtl
