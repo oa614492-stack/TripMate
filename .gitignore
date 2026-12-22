@@ -56,3 +56,6 @@ node_modules/
 *.jks
 *.keystore
 android/key.properties
+
+# Firebase local secrets
+.secret.local

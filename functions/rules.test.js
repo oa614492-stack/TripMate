@@ -153,3 +153,40 @@ test('seat bookings: atomic reservation, no duplicate or overbooking, owner cann
   lower.update(listing,{capacity:2});
   await assertFails(lower.commit());
 });
+
+test('group participant avatar is shared only with trip members, and cannot be spoofed', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin, 'trips/group1'), {ownerId: 'alice'});
+    await setDoc(doc(admin, 'tripBookings/group1_bob'), {uid: 'bob', tripId: 'group1'});
+    await setDoc(doc(admin, 'users/alice'), {name: 'Alice', photoData: 'AQID', photoUrl: null});
+  });
+  const path = 'trips/group1/participants/alice';
+  const profile = {name: 'Alice', photoData: 'AQID', photoUrl: null};
+  await assertSucceeds(setDoc(doc(db('alice'), path), profile));
+  await assertSucceeds(getDoc(doc(db('bob'), path)));
+  await assertFails(getDoc(doc(db('carol'), path)));
+  await assertFails(setDoc(doc(db('bob'), path), profile));
+  await assertFails(setDoc(doc(db('alice'), path), {...profile, name: 'Fake'}));
+  await assertFails(getDoc(doc(db('bob'), 'users/alice')));
+});
+
+test('AI usage counters cannot be changed by a client', async () => {
+  await assertFails(setDoc(doc(db('alice'), 'aiUsage/test'), {count: 0}));
+});
+
+
+test('group messages require membership and the real profile name', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const admin = ctx.firestore();
+    await setDoc(doc(admin, 'trips/group2'), {ownerId: 'alice'});
+    await setDoc(doc(admin, 'tripBookings/group2_bob'), {uid: 'bob', tripId: 'group2'});
+    await setDoc(doc(admin, 'users/bob'), {name: 'Bob', photoUrl: null});
+  });
+  const path = 'trips/group2/messages/message1';
+  const message = {uid: 'bob', name: 'Bob', text: 'Hello', createdAt: serverTimestamp()};
+  await assertSucceeds(setDoc(doc(db('bob'), path), message));
+  await assertSucceeds(getDoc(doc(db('alice'), path)));
+  await assertFails(getDoc(doc(db('carol'), path)));
+  await assertFails(setDoc(doc(db('bob'), 'trips/group2/messages/spoof'), {...message, name: 'Alice'}));
+});

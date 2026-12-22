@@ -86,4 +86,62 @@ flutter run
 
 Cloud favorites require a signed-in account in the existing Firebase project; no Google Cloud IAM permission is needed for ordinary app users. Do not commit API secrets, service-account files or generated build folders.
 
-Trip creation, trip sharing, budgets and itineraries are reserved for Students 3 and 4 and are not included. The Firestore rules and index definitions are unchanged from the original Student 1/2 version. If already deployed, no Firestore deployment is needed.
+This combined project also includes Student 3 trips, reservations, itinerary and budget tools, and Student 4 group chat and AI.
+
+## Student 4 — Final group chat and AI assistant
+
+Group chat shows sender name, avatar (or initial), and message time. A separate AI tab provides travel recommendations, itinerary and budget suggestions. Its most recent 60 messages are stored locally per account; the backend receives up to 12 recent messages. The group profile is updated when the user opens the group or sends a message.
+
+### Run Android
+
+From the extracted project root:
+```powershell
+flutter pub get
+firebase.cmd deploy --only firestore:rules --project studied-anchor-482215-t1
+flutter devices
+flutter run -d emulator-5554
+```
+
+Deploy the rules before testing chat. This replaces the deployed Firestore rules, not existing documents.
+
+### Enable TripMate AI (Firebase AI Logic / Spark)
+
+This version calls Gemini Developer API through the Firebase AI Logic Flutter SDK with model gemini-3.5-flash-lite. It does not use a Cloud Function or manually embedded Gemini API key. Leave the Firebase project on Spark. Access depends on free quotas and model availability.
+
+1. Open Firebase Console > TripMate > AI Services > AI Logic > Get started.
+2. Choose Gemini Developer API, not Agent Platform / Vertex AI. Complete the no-cost setup.
+3. Run the debug Android app: `flutter pub get`, then `flutter run -d emulator-5554`.
+4. Open the AI tab and ask a question. Look in the Flutter logs for the DebugAppCheckProvider debug token (or run `adb logcat -s DebugAppCheckProvider` in a second terminal).
+5. Firebase Console > Security > App Check > Apps > com.tripmate.tripmate > Manage debug tokens. Register the token privately. Keep baseline protection enforced for Firebase AI Logic.
+6. Reopen the app and try the AI again. Never publish the debug token or a debug build; Android release builds use Play Integrity, which must be separately registered/configured before distributing a release APK.
+
+No rule deployment or Functions deployment is necessary for this AI migration. Existing Student 1 optional cloud functions remain separate. Local Firebase Emulator mode does not invoke live AI. Chat history remains on the device per account, and up to 12 recent messages plus 80 public available listing summaries are sent to Gemini. Do not enter sensitive information. Quotas are enforced by Firebase/Gemini instead of the obsolete custom server counters.
+
+Voice and video now use Jitsi Meet Flutter SDK 13.4.2 inside a native meeting activity, without opening an external browser for the meeting. Both buttons use the same per-trip room and voice starts with the camera off. Android API 26+ is required. Jitsi may require the first participant to authenticate as moderator; authentication itself may open a sign-in browser. This does not implement incoming-call ringing or guaranteed membership on the public Jitsi server. A production app should use its own authenticated Jitsi service with short-lived meeting tokens.
+
+### Verify
+
+- Join the same trip with two accounts. Send messages and check sender names, avatars and times. Confirm a nonmember cannot read the chat.
+- Try voice and video with both accounts.
+- Open AI tab, ask for available trips, ask a follow-up, switch tabs and reopen the app. Check history is separate per account and can be cleared.
+- Run `flutter analyze` and `flutter test`.
+- Install Functions dependencies, then run the Firestore rules tests with the local emulator:
+  `firebase.cmd emulators:exec --project demo-tripmate --only firestore "node --test functions/rules.test.js"`
+
+
+
+## Native calls update
+
+From the fresh extracted project directory:
+```powershell
+flutter pub get
+flutter run -d emulator-5554
+```
+The Jitsi native libraries are downloaded on the first build and can take time and disk space. No Firestore schema changes were made by this update. Test from two Android devices with group membership, grant microphone/camera permissions, join the same meeting and hang up.
+
+### Diagnose AI
+
+- Access denied: verify AI Logic setup and register this installation's App Check token.
+- Quota reached: wait for the free quota to reset. No automatic billing upgrade.
+- Model unavailable: verify the configured model in Firebase AI Logic supported models.
+- Timeout: check internet connection, then retry.
