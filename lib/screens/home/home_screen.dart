@@ -10,6 +10,8 @@ import '../../providers/auth_provider.dart';
 import '../../services/app_config.dart';
 import '../../services/user_service.dart';
 import '../../widgets/strings.dart';
+import '../groups/groups_screen.dart';
+import '../ai/ai_screen.dart';
 import '../places/explore_screen.dart';
 import '../places/favorites_screen.dart';
 import '../profile/profile_screen.dart';
@@ -89,6 +91,14 @@ class _HomeScreenState extends State<HomeScreen> {
         centerTitle: false,
         actions: [
           IconButton(
+            tooltip: tr2(context, 'Group trips', 'رحلات المجموعة'),
+            icon: const Icon(Icons.groups_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const GroupsScreen()),
+            ),
+          ),
+          IconButton(
             tooltip: context.tr('Settings'),
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => Navigator.push(
@@ -99,13 +109,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: SafeArea(
-        child: switch (index) {
-          1 => ExploreScreen(initialCity: _selectedCity),
-          2 => const FavoritesScreen(),
-          3 => const TripsScreen(),
-          4 => const ProfileScreen(),
-          _ => _homeContent(user),
-        },
+        child: IndexedStack(
+          index: index == 5 ? 1 : 0,
+          children: [
+            switch (index) {
+              1 => ExploreScreen(initialCity: _selectedCity),
+              2 => const FavoritesScreen(),
+              3 => const TripsScreen(),
+              4 => const ProfileScreen(),
+              5 => const SizedBox.shrink(),
+              _ => _homeContent(user),
+            },
+            const AiScreen(),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
@@ -138,6 +155,11 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.person_outline),
             selectedIcon: const Icon(Icons.person),
             label: context.tr('Profile'),
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: 'AI',
           ),
         ],
       ),
