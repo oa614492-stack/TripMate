@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/place_model.dart';
 import '../../providers/places_provider.dart';
@@ -62,10 +63,13 @@ class _ExploreScreenState extends State<ExploreScreen> {
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
-      final city = widget.initialCity?.trim() ?? '';
-      if (city.isNotEmpty) {
+      final provider = context.read<PlacesProvider>();
+      final initialCity = widget.initialCity?.trim() ?? '';
+      if (initialCity.isNotEmpty || provider.city.isEmpty) {
+        final city = initialCity.isNotEmpty ? initialCity : 'Cairo, Egypt';
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
+            _cityController.text = city;
             context.read<PlacesProvider>().search(
               cityName: city,
               selectedCategory: _category,
@@ -254,7 +258,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               ),
             ),
             const SizedBox(height: 22),
-            if (!hasResults && !provider.loading) ...[
+            ...[
               Text(
                 context.tr('Popular destinations'),
                 style: Theme.of(context).textTheme.titleLarge
@@ -322,7 +326,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
                           ?.copyWith(fontWeight: FontWeight.bold),
                     ),
                   ),
-                  Text('${provider.places.length} ${context.tr('found')}'),
+                  if (!provider.loading && provider.error == null)
+                    Text('${provider.places.length} ${context.tr('found')}'),
                 ],
               ),
               const SizedBox(height: 12),
@@ -400,11 +405,16 @@ class _ExploreScreenState extends State<ExploreScreen> {
                   },
                 ),
               const SizedBox(height: 10),
-              Text(
-                context.tr('Place data © OpenStreetMap contributors'),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: colors.onSurfaceVariant),
+              TextButton(
+                onPressed: () => launchUrl(Uri.https('www.geoapify.com')),
+                child: Text(
+                  context.tr(
+                    'Powered by Geoapify · © OpenStreetMap contributors',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: colors.onSurfaceVariant),
+                ),
               ),
             ],
           ],

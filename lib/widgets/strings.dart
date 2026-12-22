@@ -6,6 +6,14 @@ extension TripMateStrings on BuildContext {
 }
 
 const _ar = {
+  'Powered by Geoapify · © OpenStreetMap contributors':
+      'بدعم Geoapify · © مساهمو OpenStreetMap',
+  'Geoapify API key is missing. Check app configuration.':
+      'مفتاح Geoapify غير موجود. تحقق من إعدادات التطبيق.',
+  'Geoapify API key is invalid or restricted.':
+      'مفتاح Geoapify غير صالح أو مقيد.',
+  'Places search limit reached. Try again later.':
+      'تم بلوغ حد البحث عن الأماكن. حاول لاحقًا.',
   'Home': 'الرئيسية',
   'Explore': 'استكشف',
   'Favorites': 'المفضلة',

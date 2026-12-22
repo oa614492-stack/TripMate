@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -7,20 +6,13 @@ import '../models/place_model.dart';
 
 class PlacesService {
   final http.Client client;
-  final Map<String, List<double>> _locationCache = {};
+  final String apiKey;
+  final _locationCache = <String, Map<String, dynamic>>{};
 
-  PlacesService({http.Client? client}) : client = client ?? http.Client();
-
-  static const _overpassEndpoints = <String>[
-    'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
-    'https://overpass.private.coffee/api/interpreter',
-  ];
-
-  static const _headers = <String, String>{
-    'User-Agent': 'TripMateTravelPlanner/1.1 (Flutter student project)',
-    'Accept': 'application/json',
-  };
+  PlacesService({
+    http.Client? client,
+    this.apiKey = const String.fromEnvironment('GEOAPIFY_API_KEY'),
+  }) : client = client ?? http.Client();
 
   Future<List<PlaceModel>> searchPlaces(
     String city, {
@@ -28,153 +20,128 @@ class PlacesService {
   }) async {
     final query = city.trim();
     if (query.isEmpty) {
-      throw const FormatException('Enter a city or destination to explore.');
+      throw Exception('Enter a city or destination to explore.');
+    }
+    if (apiKey.trim().isEmpty) {
+      throw Exception('Geoapify API key is missing. Check app configuration.');
     }
 
-    List<double> coordinates;
-    try {
-      coordinates = await _geocode(query);
-    } catch (error) {
-      if (error.toString().contains('Destination not found')) rethrow;
-      coordinates = await _geocodeCityFallback(query);
-    }
-    final lat = coordinates[0];
-    final lon = coordinates[1];
-    final filters = _filtersFor(category);
-    final queryText =
-        '''
-[out:json][timeout:15];
-(
-${filters.map((f) => 'node(around:20000,$lat,$lon)$f;').join('\n')}
-${filters.map((f) => 'way(around:20000,$lat,$lon)$f;').join('\n')}
-${filters.map((f) => 'relation(around:20000,$lat,$lon)$f;').join('\n')}
-);
-out body center 80;
-''';
+    final location = await _geocode(query);
+    final lat = location['lat'] as num;
+    final lon = location['lon'] as num;
+    final placeId = location['place_id'] as String?;
+    final countryCode = location['country_code'] as String?;
+    final isCountry = location['result_type'] == 'country';
 
-    Object? lastError;
-    for (final endpoint in _overpassEndpoints) {
+    // Search a whole country when the user enters a country name.
+    // Otherwise use the city boundary, or a nearby circle as a fallback.
+    final filter = isCountry && countryCode != null && countryCode.isNotEmpty
+        ? 'countrycode:$countryCode'
+        : placeId != null && placeId.isNotEmpty
+        ? 'place:$placeId'
+        : 'circle:$lon,$lat,20000';
+
+    final data = await _get('/v2/places', {
+      'categories': _categoriesFor(category),
+      'filter': filter,
+      if (!isCountry) 'bias': 'proximity:$lon,$lat',
+      'limit': '60',
+      'lang': 'en',
+    });
+    final features = data['features'];
+    if (features is! List) {
+      throw const FormatException('Invalid places response.');
+    }
+
+    final places = <String, PlaceModel>{};
+    for (final feature in features) {
+      if (feature is! Map<String, dynamic>) continue;
       try {
-        final uri = Uri.parse(endpoint);
-        final response = await client
-            .post(uri, headers: _headers, body: {'data': queryText})
-            .timeout(const Duration(seconds: 18));
-        if (response.statusCode != 200) {
-          lastError = Exception(
-            'Places server returned ${response.statusCode}.',
-          );
-          continue;
-        }
-
-        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
-        if (decoded is! Map<String, dynamic> || decoded['elements'] is! List) {
-          lastError = const FormatException('Invalid places response.');
-          continue;
-        }
-
-        final unique = <String, PlaceModel>{};
-        for (final item in decoded['elements'] as List) {
-          if (item is! Map<String, dynamic>) continue;
-          try {
-            final place = PlaceModel.fromOverpass(item);
-            if (place.name.trim().isEmpty || place.name == 'Unnamed place') {
-              continue;
-            }
-            unique.putIfAbsent(place.id, () => place);
-          } catch (_) {
-            // Skip malformed individual OSM elements.
-          }
-        }
-        return unique.values.toList()..sort(
-          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-        );
-      } catch (error) {
-        lastError = error;
+        final place = PlaceModel.fromGeoapify(feature);
+        places.putIfAbsent(place.id, () => place);
+      } on FormatException {
+        // Ignore incomplete records, not the entire search.
       }
     }
-
-    if (lastError is TimeoutException) throw lastError;
-    if (lastError is FormatException) throw lastError;
-    throw Exception(
-      'Places services are temporarily unavailable. Check your internet connection and retry.',
-    );
+    // Keep the API's ordering rather than sorting alphabetically.
+    return places.values.take(40).toList();
   }
 
-  Future<List<double>> _geocode(String query) async {
+  Future<Map<String, dynamic>> _geocode(String query) async {
     final key = query.toLowerCase();
     final cached = _locationCache[key];
     if (cached != null) return cached;
 
-    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
-      'q': query,
-      'format': 'jsonv2',
-      'limit': '1',
-      'addressdetails': '1',
+    final data = await _get('/v1/geocode/search', {
+      'text': query,
+      'format': 'json',
+      'limit': '5',
+      'lang': 'en',
+      'bias': 'countrycode:none',
+    });
+    final results = data['results'];
+    if (results is! List) {
+      throw const FormatException('Invalid geocoding response.');
+    }
+    for (final item in results) {
+      if (item is! Map<String, dynamic>) continue;
+      if (item['lat'] is! num || item['lon'] is! num) continue;
+      final type = item['result_type'];
+      if (type != 'country' &&
+          type != 'state' &&
+          type != 'county' &&
+          type != 'city' &&
+          type != 'district' &&
+          type != 'suburb' &&
+          type != 'postcode') {
+        continue;
+      }
+      _locationCache[key] = item;
+      return item;
+    }
+    throw Exception('Destination not found. Try a city name with its country.');
+  }
+
+  Future<Map<String, dynamic>> _get(
+    String path,
+    Map<String, String> params,
+  ) async {
+    final uri = Uri.https('api.geoapify.com', path, {
+      ...params,
+      'apiKey': apiKey.trim(),
     });
     final response = await client
-        .get(uri, headers: _headers)
+        .get(uri, headers: {'Accept': 'application/json'})
         .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) {
-      throw Exception('Could not search for this destination. Please retry.');
+    switch (response.statusCode) {
+      case 200:
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        if (data is Map<String, dynamic>) return data;
+        throw const FormatException('Invalid API response.');
+      case 401:
+      case 403:
+        throw Exception('Geoapify API key is invalid or restricted.');
+      case 429:
+        throw Exception('Places search limit reached. Try again later.');
+      default:
+        throw Exception(
+          'Places services are temporarily unavailable. Check your internet connection and retry.',
+        );
     }
-
-    final locations = jsonDecode(utf8.decode(response.bodyBytes));
-    if (locations is! List || locations.isEmpty) {
-      throw Exception(
-        'Destination not found. Try a city name with its country.',
-      );
-    }
-    final location = locations.first as Map<String, dynamic>;
-    final result = <double>[
-      double.parse(location['lat'].toString()),
-      double.parse(location['lon'].toString()),
-    ];
-    _locationCache[key] = result;
-    return result;
   }
 
-  Future<List<double>> _geocodeCityFallback(String query) async {
-    final uri = Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
-      'name': query,
-      'count': '1',
-      'language': 'en',
-      'format': 'json',
-    });
-    final response = await client.get(uri).timeout(const Duration(seconds: 12));
-    if (response.statusCode != 200) {
-      throw Exception('Could not search for this destination. Please retry.');
-    }
-    final data = jsonDecode(utf8.decode(response.bodyBytes));
-    final results = data['results'] as List?;
-    if (results == null || results.isEmpty) {
-      throw Exception('Could not search for this destination. Please retry.');
-    }
-    final location = results.first;
-    final result = [
-      (location['latitude'] as num).toDouble(),
-      (location['longitude'] as num).toDouble(),
-    ];
-    _locationCache[query.toLowerCase()] = result;
-    return result;
-  }
-
-  List<String> _filtersFor(String category) {
+  String _categoriesFor(String category) {
     switch (category) {
       case 'museum':
-        return ['["tourism"="museum"]', '["amenity"="arts_centre"]'];
+        return 'entertainment.museum,entertainment.culture.arts_centre,entertainment.culture.gallery';
       case 'park':
-        return ['["leisure"="park"]', '["leisure"="garden"]'];
+        return 'leisure.park';
       case 'restaurant':
-        return ['["amenity"="restaurant"]', '["amenity"="cafe"]'];
+        return 'catering.restaurant,catering.cafe';
       case 'viewpoint':
-        return ['["tourism"="viewpoint"]'];
+        return 'tourism.attraction.viewpoint';
       default:
-        return [
-          '["tourism"~"attraction|museum|viewpoint|artwork|gallery|zoo|aquarium|theme_park"]',
-          '["leisure"~"park|garden"]',
-          '["historic"]',
-          '["amenity"~"restaurant|cafe"]',
-        ];
+        return 'tourism.sights,tourism.attraction,entertainment.museum,leisure.park,entertainment.zoo,entertainment.aquarium,entertainment.theme_park';
     }
   }
 

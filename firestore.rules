@@ -60,6 +60,18 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'photoUrl', 'photoData', 'phone', 'country', 'sharePhone', 'shareCountry']);
       allow delete, list: if false;
 
+      match /private/aiQuota {
+        function validQuota() {
+          return isOwner(uid)
+            && request.resource.data.keys().hasOnly(['lastAt'])
+            && request.resource.data.lastAt == request.time;
+        }
+        allow create: if validQuota();
+        allow update: if validQuota()
+          && resource.data.lastAt + duration.value(15, 's') <= request.time;
+        allow read, delete: if false;
+      }
+
       match /devices/{token} {
         allow read, delete: if isOwner(uid);
         allow create, update: if isOwner(uid)
@@ -111,6 +123,19 @@ service cloud.firestore {
           get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid
           || exists(/databases/$(database)/documents/tripBookings/$(tripId + '_' + request.auth.uid)));
       }
+      // No tokens or private booking details are shared with other members.
+      match /notificationMembers/{uid} {
+        function targetIsMember() {
+          return get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == uid
+            || exists(/databases/$(database)/documents/tripBookings/$(tripId + '_' + uid));
+        }
+        allow get: if isMember() && targetIsMember();
+        allow create, update: if isMember() && isOwner(uid)
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == uid;
+        allow list, delete: if false;
+      }
+
       match /participants/{uid} {
         allow read: if isMember();
         allow create, update: if isMember() && isOwner(uid)
@@ -134,6 +159,24 @@ service cloud.firestore {
           && request.resource.data.text.size() <= 1000
           && request.resource.data.createdAt == request.time;
       }
+      match /private/activeCall {
+        function validCall() {
+          return isMember()
+            && request.resource.data.keys().hasOnly(['id','caller','video','createdAt'])
+            && request.resource.data.keys().hasAll(['id','caller','video','createdAt'])
+            && request.resource.data.id is string
+            && request.resource.data.id.matches('^[A-Za-z0-9_-]{20}$')
+            && request.resource.data.caller == request.auth.uid
+            && request.resource.data.video is bool
+            && request.resource.data.createdAt == request.time;
+        }
+        allow get: if isMember();
+        allow create: if validCall();
+        allow update: if validCall()
+          && resource.data.createdAt + duration.value(30, 'm') <= request.time;
+        allow delete: if isMember() && resource.data.caller == request.auth.uid;
+      }
+
       match /private/call {
         allow read: if isMember();
         allow create: if isMember() && request.resource.data.keys().hasOnly(['room'])

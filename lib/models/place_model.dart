@@ -39,6 +39,93 @@ class PlaceModel {
       openingHours: tags['opening_hours']?.toString(),
     );
   }
+
+  factory PlaceModel.fromGeoapify(Map<String, dynamic> feature) {
+    final properties = feature['properties'];
+    if (properties is! Map<String, dynamic>) {
+      throw const FormatException('Invalid place properties.');
+    }
+    final name = properties['name'];
+    final lat = properties['lat'];
+    final lon = properties['lon'];
+    final placeId = properties['place_id'];
+    if (name is! String ||
+        name.trim().isEmpty ||
+        lat is! num ||
+        lon is! num ||
+        !lat.isFinite ||
+        !lon.isFinite ||
+        lat.abs() > 90 ||
+        lon.abs() > 180 ||
+        placeId is! String ||
+        placeId.isEmpty) {
+      throw const FormatException('Incomplete place.');
+    }
+
+    final categories = properties['categories'];
+    final values = categories is List
+        ? categories.whereType<String>().toList()
+        : <String>[];
+    bool has(String category) => values.any(
+      (value) => value == category || value.startsWith('$category.'),
+    );
+
+    String category = 'attraction';
+    if (has('entertainment.museum')) {
+      category = 'museum';
+    } else if (has('leisure.park.garden')) {
+      category = 'garden';
+    } else if (has('leisure.park')) {
+      category = 'park';
+    } else if (has('catering.restaurant')) {
+      category = 'restaurant';
+    } else if (has('catering.cafe')) {
+      category = 'cafe';
+    } else if (has('tourism.attraction.viewpoint')) {
+      category = 'viewpoint';
+    } else if (has('tourism.attraction.artwork')) {
+      category = 'artwork';
+    }
+
+    final datasource = properties['datasource'];
+    final raw = datasource is Map ? datasource['raw'] : null;
+    final osmType = raw is Map ? raw['osm_type']?.toString() : null;
+    final osmId = raw is Map ? raw['osm_id']?.toString() : null;
+    const osmTypes = {
+      'n': 'node',
+      'w': 'way',
+      'r': 'relation',
+      'node': 'node',
+      'way': 'way',
+      'relation': 'relation',
+    };
+    // Preserve the old favorite ID whenever the original OSM ID is available.
+    final id =
+        osmTypes.containsKey(osmType) &&
+            osmId != null &&
+            RegExp(r'^\d+$').hasMatch(osmId)
+        ? '${osmTypes[osmType]}_$osmId'
+        : 'geo_$placeId';
+    if (id.contains('/') || id.length > 1400) {
+      throw const FormatException('Invalid place ID.');
+    }
+    String? text(dynamic value) =>
+        value is String && value.trim().isNotEmpty ? value.trim() : null;
+    return PlaceModel(
+      id: id,
+      name: name.trim(),
+      category: category,
+      latitude: lat.toDouble(),
+      longitude: lon.toDouble(),
+      address: text(properties['formatted']),
+      description:
+          text(properties['description']) ??
+          (raw is Map ? text(raw['description']) : null),
+      openingHours:
+          text(properties['opening_hours']) ??
+          (raw is Map ? text(raw['opening_hours']) : null),
+    );
+  }
   factory PlaceModel.fromFirestore(String id, Map<String, dynamic> data) =>
       PlaceModel(
         id: id,

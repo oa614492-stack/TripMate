@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:jitsi_meet_flutter_sdk/jitsi_meet_flutter_sdk.dart';
+
+import 'group_call_screen.dart';
 
 import '../../models/trip_model.dart';
 import '../../providers/auth_provider.dart';
@@ -19,7 +20,6 @@ class GroupChatScreen extends StatefulWidget {
 
 class _GroupChatScreenState extends State<GroupChatScreen> {
   final service = GroupService();
-  final meeting = JitsiMeet();
   final input = TextEditingController();
   late final messages = service.messages(widget.trip.id);
   late final participants = service.participants(widget.trip.id);
@@ -73,35 +73,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
     if (calling) return;
     setState(() => calling = true);
     try {
-      final uid = context.read<AuthProvider>().uid!;
-      final name = await service.publishProfile(widget.trip.id, uid);
-      final room = await service.callRoom(widget.trip.id);
-      if (!mounted) return;
-      final response = await meeting.join(
-        JitsiMeetConferenceOptions(
-          serverURL: 'https://meet.jit.si',
-          room: room,
-          userInfo: JitsiMeetUserInfo(displayName: name),
-          configOverrides: {
-            'startWithAudioMuted': false,
-            'startWithVideoMuted': !video,
-          },
-          featureFlags: {'invite.enabled': false, 'chat.enabled': false},
-        ),
-        JitsiMeetEventListener(
-          conferenceTerminated: (_, error) {
-            if (error != null) {
-              notice('Call ended with an error.', 'تعذر استمرار المكالمة.');
-            }
-          },
-        ),
-      );
-      if (!response.isSuccess) throw StateError('Call unavailable');
-    } catch (_) {
-      notice(
-        'Could not open the call. Please retry.',
-        'تعذر فتح المكالمة. حاول مرة أخرى.',
-      );
+      await GroupCallScreen.open(context, widget.trip, video: video);
     } finally {
       if (mounted) setState(() => calling = false);
     }

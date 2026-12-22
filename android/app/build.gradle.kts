@@ -67,4 +67,8 @@ flutter {
     source = "../.."
 }
 
+dependencies {
+    implementation("org.jetbrains.kotlin:kotlin-parcelize-runtime:1.9.22")
+}
+
 
